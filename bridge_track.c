@@ -712,14 +712,13 @@ error:
 	return -1;
 }
 
-int bridge_create(int bridge_idx, CIST_BridgeConfig *cfg)
+int bridge_create(int bridge_idx, CIST_BridgeConfig *cfg, unsigned int priority)
 {
 	struct dirent **namelist;
 	int *port_list, n_ports;
 	bridge_t *br, *other_br;
     port_t *port, *tmp;
 	int flags;
-	int priority;
 	bool found;
 	int i;
 
@@ -730,15 +729,18 @@ int bridge_create(int bridge_idx, CIST_BridgeConfig *cfg)
 		return -1;
 
 	MSTP_IN_set_cist_bridge_config(br, cfg);
-	priority = get_bridge_priority(br->sysdeps.name);
-	if (priority >= 0) {
-		if (MSTP_IN_set_cist_bridge_priority(br, priority / 4096))
-			ERROR_BRNAME(br, "Couldn't apply bridge priority %d", priority);
-		else
-			INFO_BRNAME(br, "Set bridge priority to %d", priority);
-	} else {
-		ERROR_BRNAME(br, "Keeping current bridge priority after sysfs read error");
+	/* Older netifd versions only set the priority in sysfs. */
+	if (priority > 15) {
+		int value = get_bridge_priority(br->sysdeps.name);
+		if (value >= 0)
+			priority = value / 4096;
 	}
+	if (priority > 15)
+		ERROR_BRNAME(br, "Keeping current bridge priority after sysfs read error");
+	else if (MSTP_IN_set_cist_bridge_priority(br, priority))
+		ERROR_BRNAME(br, "Couldn't apply bridge priority %u", priority * 4096);
+	else
+		INFO_BRNAME(br, "Set bridge priority to %u", priority * 4096);
 
 	flags = get_flags(br->sysdeps.name);
 	if (flags >= 0)

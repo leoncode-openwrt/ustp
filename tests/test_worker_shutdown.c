@@ -17,8 +17,9 @@ void bridge_one_second(void)
 
 void bridge_event_handler(void) {}
 void packet_rcv(void) {}
-int bridge_create(int bridge_idx, CIST_BridgeConfig *cfg)
+int bridge_create(int bridge_idx, CIST_BridgeConfig *cfg, unsigned int priority)
 {
+	(void)priority;
 	(void)bridge_idx;
 	(void)cfg;
 	return 0;
