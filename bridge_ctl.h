@@ -38,6 +38,8 @@ typedef struct
     char name[IFNAMSIZ];
 
     bool up;
+    bool use_sysfs_priority;
+    bool recheck_priority;
 } sysdep_br_data_t;
 
 typedef struct

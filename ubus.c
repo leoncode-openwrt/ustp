@@ -14,6 +14,7 @@
 #include <libubus.h>
 #include <libubox/uloop.h>
 #include "config.h"
+#include "bridge_track.h"
 #include "mstp.h"
 #include "worker.h"
 #include "ubus.h"
@@ -61,7 +62,7 @@ ubus_set_bridge_config(struct blob_attr *attr)
 		return false;
 
 	/* the bridge identifier carries the priority in steps of 4096 */
-	cfg->priority = 16; /* no explicit priority, fall back to sysfs */
+	cfg->priority = BRIDGE_PRIORITY_FROM_SYSFS;
 	if ((cur = tb[BRIDGE_CONFIG_PRIORITY]) != NULL)
 		cfg->priority = blobmsg_get_u32(cur) >> 12;
 

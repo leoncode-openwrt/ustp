@@ -46,6 +46,68 @@ void Dprintf(int level, const char *fmt, ...)
 	(void)fmt;
 }
 
+static int kernel_priority;
+static unsigned int reads, changes, ticks;
+
+int get_bridge_priority(char *name)
+{
+    (void)name;
+    reads++;
+    return kernel_priority;
+}
+
+int MSTP_IN_set_cist_bridge_priority(bridge_t *br, __u8 priority)
+{
+    tree_t *cist = GET_CIST_TREE(br);
+
+    SET_PRIORITY_IN_IDENTIFIER(priority << 4, cist->BridgeIdentifier);
+    changes++;
+    return 0;
+}
+
+void MSTP_IN_one_second(bridge_t *br)
+{
+    (void)br;
+    ticks++;
+}
+
+static void test_priority_sources(void)
+{
+    bridge_t br = {};
+    tree_t cist = {};
+
+    INIT_LIST_HEAD(&br.trees);
+    list_add(&cist.bridge_list, &br.trees);
+    list_add(&br.list, &bridges);
+
+    kernel_priority = 32768;
+    configure_priority(&br, BRIDGE_PRIORITY_FROM_SYSFS);
+    assert(GET_PRIORITY_FROM_IDENTIFIER(cist.BridgeIdentifier) == 0x80);
+    kernel_priority = 4096;
+    bridge_one_second();
+    assert(GET_PRIORITY_FROM_IDENTIFIER(cist.BridgeIdentifier) == 0x10);
+    bridge_one_second();
+    assert(reads == 2 && changes == 2 && ticks == 2);
+
+    kernel_priority = -1;
+    refresh_sysfs_priority(&br);
+    assert(GET_PRIORITY_FROM_IDENTIFIER(cist.BridgeIdentifier) == 0x10);
+    kernel_priority = 8192;
+    refresh_sysfs_priority(&br);
+    refresh_sysfs_priority(&br);
+    assert(GET_PRIORITY_FROM_IDENTIFIER(cist.BridgeIdentifier) == 0x20);
+    assert(changes == 3);
+
+    configure_priority(&br, BRIDGE_PRIORITY_FROM_SYSFS);
+    configure_priority(&br, 0);
+    bridge_one_second();
+    refresh_sysfs_priority(&br);
+    assert(GET_PRIORITY_FROM_IDENTIFIER(cist.BridgeIdentifier) == 0);
+    configure_priority(&br, 16);
+    assert(reads == 6 && changes == 4 && ticks == 3);
+    list_del(&br.list);
+}
+
 static void test_port_scan(void)
 {
 	struct dirent **names = NULL;
@@ -135,9 +197,10 @@ int main(void)
 
 	assert(mkdtemp(dir));
 	assert(chdir(dir) == 0);
-    test_port_scan();
-    test_port_resolution_errors();
-    test_shutdown_restores_forwarding();
+	test_port_scan();
+	test_port_resolution_errors();
+	test_shutdown_restores_forwarding();
+	test_priority_sources();
 	assert(system("rm -rf sysfs") == 0);
 	assert(chdir("/") == 0);
 	assert(rmdir(dir) == 0);

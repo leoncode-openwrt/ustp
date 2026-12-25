@@ -197,11 +197,57 @@ static bool delete_br_byindex(int if_index)
     return true;
 }
 
+static void apply_priority(bridge_t *br, unsigned int priority)
+{
+    tree_t *cist = GET_CIST_TREE(br);
+
+    if (priority > 15) {
+        ERROR_BRNAME(br, "Invalid bridge priority step %u", priority);
+        return;
+    }
+    if (GET_PRIORITY_FROM_IDENTIFIER(cist->BridgeIdentifier) == priority << 4)
+        return;
+
+    if (MSTP_IN_set_cist_bridge_priority(br, priority))
+        ERROR_BRNAME(br, "Couldn't apply bridge priority %u", priority * 4096);
+    else
+        INFO_BRNAME(br, "Set bridge priority to %u", priority * 4096);
+}
+
+static void refresh_sysfs_priority(bridge_t *br)
+{
+    int value;
+
+    if (!br->sysdeps.use_sysfs_priority)
+        return;
+    value = get_bridge_priority(br->sysdeps.name);
+    if (value >= 0)
+        apply_priority(br, value / 4096);
+}
+
+static void configure_priority(bridge_t *br, unsigned int priority)
+{
+    br->sysdeps.use_sysfs_priority = priority == BRIDGE_PRIORITY_FROM_SYSFS;
+    /* Older netifd only sets the kernel priority. The bridge-stp helper
+     * can run before that write. Re-read on master link updates and
+     * once on the next tick in case no notification reaches us. */
+    br->sysdeps.recheck_priority = br->sysdeps.use_sysfs_priority;
+    if (br->sysdeps.use_sysfs_priority)
+        refresh_sysfs_priority(br);
+    else
+        apply_priority(br, priority);
+}
+
 void bridge_one_second(void)
 {
     bridge_t *br;
-    list_for_each_entry(br, &bridges, list)
+    list_for_each_entry(br, &bridges, list) {
+        if (br->sysdeps.recheck_priority) {
+            br->sysdeps.recheck_priority = false;
+            refresh_sysfs_priority(br);
+        }
         MSTP_IN_one_second(br);
+    }
 }
 
 /* New MAC address is stored in addr, which also holds the old value on entry.
@@ -391,6 +437,7 @@ int bridge_notify(int br_index, int if_index, bool newlink, unsigned flags)
             {
                 if(!(br = find_br(br_index)))
                     return -2; /* bridge not in list */
+                refresh_sysfs_priority(br);
                 set_br_up(br, up);
             }
         }
@@ -717,19 +764,8 @@ int bridge_create(int bridge_idx, CIST_BridgeConfig *cfg, unsigned int priority)
 	if (!br)
 		return -1;
 
+	configure_priority(br, priority);
 	MSTP_IN_set_cist_bridge_config(br, cfg);
-	/* Older netifd versions only set the priority in sysfs. */
-	if (priority > 15) {
-		int value = get_bridge_priority(br->sysdeps.name);
-		if (value >= 0)
-			priority = value / 4096;
-	}
-	if (priority > 15)
-		ERROR_BRNAME(br, "Keeping current bridge priority after sysfs read error");
-	else if (MSTP_IN_set_cist_bridge_priority(br, priority))
-		ERROR_BRNAME(br, "Couldn't apply bridge priority %u", priority * 4096);
-	else
-		INFO_BRNAME(br, "Set bridge priority to %u", priority * 4096);
 
 	flags = get_flags(br->sysdeps.name);
 	if (flags >= 0)

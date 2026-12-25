@@ -23,6 +23,9 @@
 
 #include "mstp.h"
 
+/* A priority received over ubus is shifted right by 12, even if invalid. */
+#define BRIDGE_PRIORITY_FROM_SYSFS (~0U)
+
 int bridge_create(int bridge_idx, CIST_BridgeConfig *cfg,
 		  unsigned int priority);
 void bridge_delete(int bridge_idx);
