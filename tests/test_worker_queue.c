@@ -19,22 +19,22 @@ static void test_order_and_wraparound(void)
 	unsigned int i;
 
 	worker_event_queue_init(&queue);
-	for (i = 0; i < WORKER_QUEUE_SIZE; i++) {
+	for (i = 0; i < WORKER_CONTROL_LIMIT; i++) {
 		struct worker_event in = event(WORKER_EV_BRIDGE_ADD, i);
 		assert(worker_event_queue_push(&queue, &in));
 	}
 	assert(!worker_event_queue_push(&queue,
 		&(struct worker_event) { .type = WORKER_EV_BRIDGE_REMOVE }));
 
-	for (i = 0; i < WORKER_QUEUE_SIZE / 2; i++) {
+	for (i = 0; i < WORKER_CONTROL_LIMIT / 2; i++) {
 		assert(worker_event_queue_pop(&queue, &out));
 		assert(out.bridge_idx == (int)i);
 	}
-	for (i = WORKER_QUEUE_SIZE; i < WORKER_QUEUE_SIZE * 3 / 2; i++) {
+	for (i = WORKER_CONTROL_LIMIT; i < WORKER_CONTROL_LIMIT + WORKER_CONTROL_LIMIT / 2; i++) {
 		struct worker_event in = event(WORKER_EV_BRIDGE_REMOVE, i);
 		assert(worker_event_queue_push(&queue, &in));
 	}
-	for (i = WORKER_QUEUE_SIZE / 2; i < WORKER_QUEUE_SIZE * 3 / 2; i++) {
+	for (i = WORKER_CONTROL_LIMIT / 2; i < WORKER_CONTROL_LIMIT + WORKER_CONTROL_LIMIT / 2; i++) {
 		assert(worker_event_queue_pop(&queue, &out));
 		assert(out.bridge_idx == (int)i);
 	}
@@ -47,31 +47,42 @@ static void test_reserve_and_coalescing(void)
 	struct worker_event out;
 	unsigned int i;
 
-	worker_event_queue_init(&queue);
-	for (i = 0; i < WORKER_QUEUE_SIZE - WORKER_CONTROL_RESERVE; i++) {
-		struct worker_event in = event(WORKER_EV_BRIDGE_ADD, i);
-		assert(worker_event_queue_push(&queue, &in));
-	}
-	assert(!worker_event_queue_push(&queue,
-		&(struct worker_event) { .type = WORKER_EV_RECV_PACKET }));
-	for (; i < WORKER_QUEUE_SIZE; i++) {
-		struct worker_event in = event(WORKER_EV_BRIDGE_REMOVE, i);
-		assert(worker_event_queue_push(&queue, &in));
-	}
-	assert(queue.count == WORKER_QUEUE_SIZE);
+	for (i = 0; i <= WORKER_CONTROL_LIMIT; i++) {
+		struct worker_event control = event(WORKER_EV_BRIDGE_ADD, 0);
+		struct worker_event packet = event(WORKER_EV_RECV_PACKET, 0);
+		struct worker_event link = event(WORKER_EV_BRIDGE_EVENT, 0);
+		struct worker_event tick = event(WORKER_EV_ONE_SECOND, 0);
+		unsigned int j;
 
-	worker_event_queue_init(&queue);
-	assert(worker_event_queue_push(&queue,
-		&(struct worker_event) { .type = WORKER_EV_RECV_PACKET }));
-	assert(worker_event_queue_push(&queue,
-		&(struct worker_event) { .type = WORKER_EV_RECV_PACKET }));
-	assert(worker_event_queue_push(&queue,
-		&(struct worker_event) { .type = WORKER_EV_BRIDGE_EVENT }));
-	assert(queue.count == 2);
-	assert(worker_event_queue_pop(&queue, &out));
-	assert(out.type == WORKER_EV_RECV_PACKET && out.count == 1);
-	assert(worker_event_queue_pop(&queue, &out));
-	assert(out.type == WORKER_EV_BRIDGE_EVENT && out.count == 1);
+		worker_event_queue_init(&queue);
+		for (j = 0; j < i; j++)
+			assert(worker_event_queue_push(&queue, &control));
+		assert(worker_event_queue_push(&queue, &packet));
+		assert(worker_event_queue_push(&queue, &link));
+		assert(worker_event_queue_push(&queue, &tick));
+		for (; j < WORKER_CONTROL_LIMIT; j++)
+			assert(worker_event_queue_push(&queue, &control));
+		assert(queue.count == WORKER_QUEUE_SIZE);
+		assert(!worker_event_queue_push(&queue, &control));
+		assert(worker_event_queue_push(&queue, &packet));
+		assert(worker_event_queue_push(&queue, &link));
+		assert(worker_event_queue_push(&queue, &tick));
+		for (j = 0; j < i; j++) {
+			assert(worker_event_queue_pop(&queue, &out));
+			assert(out.type == control.type);
+		}
+		assert(worker_event_queue_pop(&queue, &out));
+		assert(out.type == packet.type && out.count == 1);
+		assert(worker_event_queue_pop(&queue, &out));
+		assert(out.type == link.type && out.count == 1);
+		assert(worker_event_queue_pop(&queue, &out));
+		assert(out.type == tick.type && out.count == 2);
+		for (; j < WORKER_CONTROL_LIMIT; j++) {
+			assert(worker_event_queue_pop(&queue, &out));
+			assert(out.type == control.type);
+		}
+		assert(!queue.count && !queue.controls);
+	}
 }
 
 static void test_tick_count(void)

@@ -40,7 +40,6 @@ void worker_event_queue_init(struct worker_event_queue *queue)
 bool worker_event_queue_push(struct worker_event_queue *queue,
 			     const struct worker_event *event)
 {
-	unsigned int limit = WORKER_QUEUE_SIZE;
 	unsigned int pos;
 	int pending;
 
@@ -52,11 +51,16 @@ bool worker_event_queue_push(struct worker_event_queue *queue,
 				queue->events[pending].count++;
 			return true;
 		}
-		limit -= WORKER_CONTROL_RESERVE;
+	} else if (queue->controls >= WORKER_CONTROL_LIMIT) {
+		/* Leave room for one packet, netlink and timer event each. */
+		return false;
 	}
 
-	if (queue->count >= limit)
+	if (queue->count >= WORKER_QUEUE_SIZE)
 		return false;
+
+	if (!worker_event_is_background(event->type))
+		queue->controls++;
 
 	pos = (queue->head + queue->count) % WORKER_QUEUE_SIZE;
 	queue->events[pos] = *event;
@@ -75,6 +79,8 @@ bool worker_event_queue_pop(struct worker_event_queue *queue,
 	*event = queue->events[queue->head];
 	queue->head = (queue->head + 1) % WORKER_QUEUE_SIZE;
 	queue->count--;
+	if (!worker_event_is_background(event->type))
+		queue->controls--;
 
 	return true;
 }

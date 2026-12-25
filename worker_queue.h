@@ -14,6 +14,7 @@ struct worker_event_queue {
 	struct worker_event events[WORKER_QUEUE_SIZE];
 	unsigned int head;
 	unsigned int count;
+	unsigned int controls;
 };
 
 void worker_event_queue_init(struct worker_event_queue *queue);

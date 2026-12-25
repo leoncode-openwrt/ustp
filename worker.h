@@ -19,7 +19,7 @@
 #include "mstp.h"
 
 #define WORKER_QUEUE_SIZE 64
-#define WORKER_CONTROL_RESERVE 8
+#define WORKER_CONTROL_LIMIT (WORKER_QUEUE_SIZE - 3)
 
 enum worker_event_type {
 	WORKER_EV_SHUTDOWN,
