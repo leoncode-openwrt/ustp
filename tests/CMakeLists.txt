@@ -15,14 +15,14 @@ add_executable(test_netif_utils
 	../netif_utils.c
 )
 target_compile_definitions(test_netif_utils PRIVATE
-	SYSFS_CLASS_NET="/tmp/ustp-test-sysfs"
+	SYSFS_CLASS_NET="sysfs"
 )
 target_compile_options(test_netif_utils PRIVATE -Wall -Werror)
 add_test(NAME netif_utils COMMAND test_netif_utils)
 
 add_executable(test_bridge_helpers test_bridge_helpers.c)
 target_compile_options(test_bridge_helpers PRIVATE
-	-Wall -Werror -Wno-error=format-truncation
+	-Wall -Werror
 	-ffunction-sections -fdata-sections
 )
 target_link_options(test_bridge_helpers PRIVATE -Wl,--gc-sections)

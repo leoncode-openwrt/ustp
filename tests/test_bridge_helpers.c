@@ -20,7 +20,7 @@ static void *test_calloc(size_t count, size_t size)
 	return calloc(count, size);
 }
 
-#define SYSFS_CLASS_NET "/tmp/ustp-test-bridge"
+#define SYSFS_CLASS_NET "sysfs"
 #define calloc test_calloc
 #include "../bridge_track.c"
 #undef calloc
@@ -51,7 +51,6 @@ static void test_port_scan(void)
 	struct dirent **names = NULL;
 	int count;
 
-	assert(system("rm -rf " SYSFS_CLASS_NET) == 0);
 	assert(mkdir(SYSFS_CLASS_NET, 0700) == 0);
 	assert(mkdir(SYSFS_CLASS_NET "/br0", 0700) == 0);
 	assert(mkdir(SYSFS_CLASS_NET "/br0/brif", 0700) == 0);
@@ -70,7 +69,6 @@ static void test_port_scan(void)
 	assert(get_port_list("empty", &names) == 0);
 	free(names);
 	assert(get_port_list("missing", &names) < 0);
-	assert(system("rm -rf " SYSFS_CLASS_NET) == 0);
 }
 
 static struct dirent **make_names(const char *first, const char *second)
@@ -133,8 +131,15 @@ static void test_shutdown_restores_forwarding(void)
 
 int main(void)
 {
+	char dir[] = "/tmp/ustp-XXXXXX";
+
+	assert(mkdtemp(dir));
+	assert(chdir(dir) == 0);
     test_port_scan();
     test_port_resolution_errors();
     test_shutdown_restores_forwarding();
-    return 0;
+	assert(system("rm -rf sysfs") == 0);
+	assert(chdir("/") == 0);
+	assert(rmdir(dir) == 0);
+	return 0;
 }

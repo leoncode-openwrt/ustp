@@ -13,7 +13,7 @@
 
 #include "netif_utils.h"
 
-#define TEST_ROOT "/tmp/ustp-test-sysfs"
+#define TEST_ROOT "sysfs"
 
 int log_level;
 
@@ -22,11 +22,6 @@ void Dprintf(int level, const char *fmt, ...)
 {
 	(void)level;
 	(void)fmt;
-}
-
-static void remove_tree(void)
-{
-	assert(system("rm -rf " TEST_ROOT) == 0);
 }
 
 static void make_parent(const char *ifname, const char *subdir)
@@ -109,10 +104,15 @@ static void test_invalid_bpdu_filter(void)
 
 int main(void)
 {
-	remove_tree();
+	char dir[] = "/tmp/ustp-XXXXXX";
+
+	assert(mkdtemp(dir));
+	assert(chdir(dir) == 0);
 	test_priority_values();
 	test_read_error_closes_fd();
 	test_invalid_bpdu_filter();
-	remove_tree();
+	assert(system("rm -rf sysfs") == 0);
+	assert(chdir("/") == 0);
+	assert(rmdir(dir) == 0);
 	return 0;
 }
