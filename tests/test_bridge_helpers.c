@@ -91,9 +91,14 @@ static void test_port_resolution_errors(void)
 	struct dirent **names;
 	int *ports = (int *)1;
 
-	names = make_names("lo", "ustp-port-does-not-exist");
-	assert(resolve_port_list(names, 2, &ports) == -1);
+	assert(resolve_port_list(NULL, 0, &ports) == 0);
 	assert(ports == NULL);
+
+	names = make_names("ustp-port-does-not-exist", "lo");
+	assert(resolve_port_list(names, 2, &ports) == 0);
+	assert(ports[0] == 0);
+	assert(ports[1] > 0 && ports[1] == (int)if_nametoindex("lo"));
+	free(ports);
 
 	names = make_names("lo", "lo");
 	fail_calloc = true;

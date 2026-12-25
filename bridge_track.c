@@ -685,31 +685,20 @@ static int resolve_port_list(struct dirent **namelist, int n_ports,
 			     int **port_list)
 {
 	int *resolved = NULL;
-	int i = 0;
+	int i;
 
-	if (n_ports) {
+	if (n_ports)
 		resolved = calloc(n_ports, sizeof(*resolved));
-		if (!resolved)
-			goto error;
-	}
 
 	for (i = 0; i < n_ports; i++) {
-		resolved[i] = if_nametoindex(namelist[i]->d_name);
-		if (!resolved[i])
-			goto error;
+		/* A port may disappear between scandir and if_nametoindex. */
+		if (resolved)
+			resolved[i] = if_nametoindex(namelist[i]->d_name);
 		free(namelist[i]);
 	}
 	free(namelist);
 	*port_list = resolved;
-	return 0;
-
-error:
-	for (; i < n_ports; i++)
-		free(namelist[i]);
-	free(namelist);
-	free(resolved);
-	*port_list = NULL;
-	return -1;
+	return n_ports && !resolved ? -1 : 0;
 }
 
 int bridge_create(int bridge_idx, CIST_BridgeConfig *cfg, unsigned int priority)
@@ -773,6 +762,9 @@ int bridge_create(int bridge_idx, CIST_BridgeConfig *cfg, unsigned int priority)
 	}
 
 	for (i = 0; i < n_ports; i++) {
+		if (!port_list[i])
+			continue;
+
 		port = find_if(br, port_list[i]);
 		if (port)
 			continue;
