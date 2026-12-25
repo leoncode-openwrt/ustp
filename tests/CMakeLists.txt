@@ -1,5 +1,8 @@
 find_package(Threads REQUIRED)
 
+# Keep the assertions and the operations they check in Release builds.
+add_compile_options(-UNDEBUG)
+
 add_executable(test_worker_queue
 	test_worker_queue.c
 	../worker_queue.c
