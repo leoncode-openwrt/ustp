@@ -54,6 +54,7 @@ int log_level = LOG_LEVEL_DEFAULT;
 
 int main(int argc, char *argv[])
 {
+	bool handoff;
 	int c;
 
 	while((c = getopt(argc, argv, "sv:")) != -1) {
@@ -91,8 +92,8 @@ int main(int argc, char *argv[])
 	uloop_run();
 	/* Stop the worker before walking and releasing its bridge objects. */
 	worker_cleanup();
-	bridge_track_fini();
-	ustp_ubus_exit();
+	handoff = bridge_track_fini();
+	ustp_ubus_exit(handoff);
 	uloop_done();
 
 	return 0;

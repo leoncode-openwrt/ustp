@@ -25,6 +25,7 @@ struct bridge_config {
 	uint32_t timestamp;
 	CIST_BridgeConfig config;
 	unsigned int priority;
+	bool from_netifd;
 };
 
 struct bridge_config *bridge_config_get(const char *name, bool create);

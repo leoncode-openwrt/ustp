@@ -16,17 +16,33 @@ The common history includes bounded/coalesced worker queues, allocation/socket
 cleanup, bridge priority propagation and regression coverage. Commit messages
 identify each change. Package builds pin an exact ancestor commit of `main`.
 
-## Shutdown behavior and upstream review
+## Orderly restart and permanent stop
 
-The existing shutdown patch releases managed ports into forwarding. It avoids
-leaving a port blocked indefinitely after its controller has stopped, but it
-does not provide loop protection while the daemon is absent. Redundant links
-therefore require explicit coordination with the network manager. Freezing the
-last states is not a general solution either: a formerly blocked link would not
-be released when the topology changes. No new shutdown policy is introduced by
-the source-line consolidation. A future upstream submission must separately
-review ownership transfer, stop versus restart, and redundant-link behavior.
+On a netifd-managed bridge, the outgoing daemon retains the current kernel
+port states through teardown. This avoids opening a blocked link or disabling
+a forwarding uplink. Manual bridges and explicit removals retain the previous
+forwarding restoration behavior.
 
-Source tests and SDK compilation do not establish hardware boot compatibility.
-The October 2026 firmware boot failures are unresolved; package publication is
-not firmware approval and never triggers device installation.
+A direct stp_init after dropping the ustp object invokes the kernel helper
+without a controller. Linux can then send a version 0 BPDU after one hello
+interval and cause a peer to select legacy STP. The new daemon still runs
+its normal initialization. On orderly exit the old daemon subscribes to
+object additions before releasing its name. A short-lived child retains
+only the bus connection on current OpenWrt kernels. It cancels the pending
+fallback when the name reappears, even if the successor stops again.
+
+After three seconds with no successor, the child requests stp_init only
+if the original network.device object is still present and lookup confirms
+ustp is absent. If the event subscription or fork fails, the daemon attempts
+the checked fallback immediately. Loss of the bus or network manager can
+prevent takeover. The last lookup and the invocation are separate operations.
+SIGKILL bypasses orderly exit and still requires supervision.
+
+During the grace period the old process does not respond to topology changes.
+The delay bounds the wait for a normal restart. It does not guarantee loop
+protection during an outage, uninterrupted forwarding during convergence,
+or recovery of a switch already in compatibility mode. The first upgrade
+from an older daemon still runs that daemon's shutdown logic.
+
+See the [isolated OpenWrt regression](tests/openwrt/README.md).
+The tests do not establish hardware boot compatibility or authorize a rollout.

@@ -36,6 +36,7 @@
 #include <net/if.h>
 #include <dirent.h>
 
+#include "config.h"
 #include "bridge_ctl.h"
 #include "bridge_track.h"
 #include "netif_utils.h"
@@ -164,26 +165,20 @@ static void restore_forwarding(bridge_t *br, bridge_state_setter_t set_state)
                           "Couldn't restore kernel bridge forwarding state");
 }
 
-static void release_br(bridge_t *br)
+static void release_br(bridge_t *br, bridge_state_setter_t restore)
 {
-    /*
-     * Userspace STP owns the kernel bridge-port states while the daemon is
-     * running.  Hand them back in fail-open mode before destroying the
-     * protocol state.  Otherwise MSTP_IN_delete_bridge() leaves the ports in
-     * BR_STATE_DISABLED and stopping ustpd can isolate the whole device.
-     *
-     * Deleting the internal objects runs the state machines once more.  Keep
-     * those teardown transitions from overwriting the forwarding state we
-     * have just restored.
-     */
-    restore_forwarding(br, br_set_state);
+    /* Leave netifd ports exactly as they are during a controller handoff.
+     * Explicit bridge removal and standalone bridges still release ports.
+     * Never let protocol teardown write BR_STATE_DISABLED to the kernel. */
+    if (restore)
+        restore_forwarding(br, restore);
 
     releasing_bridge = br;
     MSTP_IN_delete_bridge(br);
     releasing_bridge = NULL;
 }
 
-static bool delete_br_byindex(int if_index)
+static bool delete_br_byindex(int if_index, bool handoff)
 {
     bridge_t *br;
     if(!(br = find_br(if_index)))
@@ -192,7 +187,7 @@ static bool delete_br_byindex(int if_index)
     INFO("Delete bridge %s (%d)", br->sysdeps.name, if_index);
 
     list_del(&br->list);
-    release_br(br);
+    release_br(br, handoff ? NULL : br_set_state);
     free(br);
     return true;
 }
@@ -423,7 +418,7 @@ int bridge_notify(int br_index, int if_index, bool newlink, unsigned flags)
         {
             /* DELLINK not from bridge means interface unregistered. */
             /* Cleanup removed bridge or removed bridge slave */
-            if(!delete_br_byindex(if_index))
+            if(!delete_br_byindex(if_index, false))
                 list_for_each_entry(br, &bridges, list)
                 {
                     if(delete_if_byindex(br, if_index))
@@ -831,16 +826,23 @@ int bridge_create(int bridge_idx, CIST_BridgeConfig *cfg, unsigned int priority)
 
 void bridge_delete(int index)
 {
-	delete_br_byindex(index);
+	delete_br_byindex(index, false);
 }
 
-int bridge_track_fini(void)
+bool bridge_track_fini(void)
 {
-    INFO("Stopping all bridges");
     bridge_t *br, *next;
+    bool managed = false;
 
-    list_for_each_entry_safe(br, next, &bridges, list)
-        delete_br_byindex(br->sysdeps.if_index);
+    INFO("Stopping all bridges");
+    /* Only the main thread remains, so the config tree is stable. */
+    list_for_each_entry_safe(br, next, &bridges, list) {
+        struct bridge_config *cfg = bridge_config_get(br->sysdeps.name, false);
+        bool handoff = cfg && cfg->from_netifd;
 
-    return 0;
+        managed |= handoff;
+        delete_br_byindex(br->sysdeps.if_index, handoff);
+    }
+
+    return managed;
 }

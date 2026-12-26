@@ -167,6 +167,14 @@ static void test_port_resolution_errors(void)
 	assert(ports == NULL);
 }
 
+static unsigned int releases;
+
+void MSTP_IN_delete_bridge(bridge_t *br)
+{
+    assert(releasing_bridge == br);
+    releases++;
+}
+
 static void test_shutdown_restores_forwarding(void)
 {
     bridge_t bridge = {};
@@ -183,7 +191,12 @@ static void test_shutdown_restores_forwarding(void)
     list_add_tail(&second.br_list, &bridge.ports);
 
     restored_count = 0;
-    restore_forwarding(&bridge, record_state);
+    /* No port, including a redundant link, may be opened on handoff. */
+    release_br(&bridge, NULL);
+    assert(releases == 1 && !releasing_bridge && restored_count == 0);
+
+    release_br(&bridge, record_state);
+    assert(releases == 2 && !releasing_bridge);
     assert(restored_count == 2);
     assert(restored_ifindexes[0] == 3);
     assert(restored_ifindexes[1] == 6);
